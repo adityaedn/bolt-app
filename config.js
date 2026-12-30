@@ -4,8 +4,7 @@
  */
 window.BOLT_CONFIG = {
   // Public Google OAuth Web Client ID (safe in client-side JS; uses in-memory token only).
-  // Leave blank to stay in interactive preview mode.
-  GOOGLE_CLIENT_ID: "",
+  GOOGLE_CLIENT_ID: "1031986460485-t097qgvah49kdrkratrq23nc7vsa55lv.apps.googleusercontent.com",
 
   // Direct link to your latest Bolt Windows installer (GitHub Releases).
   DOWNLOAD_URL: "https://github.com/adityaedn/bolt-app/releases/latest/download/bolt.exe",
