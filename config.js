@@ -7,7 +7,7 @@ window.BOLT_CONFIG = {
   GOOGLE_CLIENT_ID: "1031986460485-t097qgvah49kdrkratrq23nc7vsa55lv.apps.googleusercontent.com",
 
   // Direct link to your latest Bolt Windows installer (GitHub Releases).
-  DOWNLOAD_URL: "https://github.com/adityaedn/bolt-app/releases/latest/download/bolt.exe",
+  DOWNLOAD_URL: "https://github.com/adityaedn/bolt-app/releases/latest/download/BoltSetup.exe",
 
   // Optional future download redirect URL (leave blank for direct download).
   MONETIZED_DOWNLOAD_URL: "",
