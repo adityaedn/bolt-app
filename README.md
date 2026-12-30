@@ -18,6 +18,7 @@ Minimal interactive 3D website for **Bolt** (*"As fast as a lightning bolt, as l
 ## Connect Real Google Sign-In & Download Link
 Open `config.js` and fill in:
 - `GOOGLE_CLIENT_ID`: Your Google Cloud OAuth **Web Application** Client ID (add your `https://<your-project>.pages.dev` origin under Authorized JavaScript Origins and request `openid email profile https://www.googleapis.com/auth/drive.file`).
-- `DOWNLOAD_URL`: Your direct GitHub Releases URL for `bolt.exe`.
+- `DOWNLOAD_URL`: Your direct GitHub Releases URL for `BoltSetup.exe` (full installer with bundled FFmpeg).
+- `MONETIZED_DOWNLOAD_URL`: Optional redirect link (leave blank for direct download).
 
 > Note: Google Sign-In connects directly to each user's Google Drive with zero backend. Cross-device username + passcode accounts require a separate auth backend (such as Supabase Auth) if you want those logins synced across devices.
