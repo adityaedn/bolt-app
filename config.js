@@ -9,6 +9,9 @@ window.BOLT_CONFIG = {
   // Direct link to your latest Bolt Windows installer (GitHub Releases).
   DOWNLOAD_URL: "https://github.com/adityaedn/bolt-app/releases/latest/download/bolt.exe",
 
+  // Optional future download redirect URL (leave blank for direct download).
+  MONETIZED_DOWNLOAD_URL: "",
+
   // Optional custom deep link scheme opened by "Open in Bolt" on clip cards.
   APP_PROTOCOL: "bolt://clip/",
 };
