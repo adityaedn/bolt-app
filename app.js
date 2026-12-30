@@ -301,25 +301,34 @@
     },
   };
 
-  const PREVIEW_CLIPS = [
-    { id: "c1", title: "Midnight Clutch", dur: "00:28", date: "Today", backed: true, grad: "linear-gradient(135deg,#1d2432 0%,#c97a4b 55%,#f6d5a4 100%)" },
-    { id: "c2", title: "Bridge Escape", dur: "00:14", date: "Today", backed: false, grad: "linear-gradient(135deg,#2e3b4e 0%,#4f9da6 55%,#e8f1ec 100%)" },
-    { id: "c3", title: "Late Lobby Win", dur: "00:42", date: "Yesterday", backed: true, grad: "linear-gradient(135deg,#41202b 0%,#c85a53 55%,#f6c28b 100%)" },
-    { id: "c4", title: "Clean Flick", dur: "00:09", date: "Dec 28", backed: true, grad: "linear-gradient(135deg,#122238 0%,#3d6fb4 58%,#c4e0f9 100%)" },
-    { id: "c5", title: "Overtime Round", dur: "00:54", date: "Dec 27", backed: true, grad: "linear-gradient(135deg,#1c2a26 0%,#2f9e7a 58%,#e7f5ee 100%)" },
-    { id: "c6", title: "Last Second Save", dur: "00:19", date: "Dec 26", backed: false, grad: "linear-gradient(135deg,#292136 0%,#8365b8 58%,#f3d5d1 100%)" },
+  const CARD_GRADS = [
+    "linear-gradient(135deg,#1d2432 0%,#c97a4b 55%,#f6d5a4 100%)",
+    "linear-gradient(135deg,#2e3b4e 0%,#4f9da6 55%,#e8f1ec 100%)",
+    "linear-gradient(135deg,#41202b 0%,#c85a53 55%,#f6c28b 100%)",
+    "linear-gradient(135deg,#122238 0%,#3d6fb4 58%,#c4e0f9 100%)",
+    "linear-gradient(135deg,#1c2a26 0%,#2f9e7a 58%,#e7f5ee 100%)",
+    "linear-gradient(135deg,#292136 0%,#8365b8 58%,#f3d5d1 100%)",
   ];
+
+  function getDownloadUrl() {
+    const mon = (CFG.MONETIZED_DOWNLOAD_URL || "").trim();
+    if (mon) return mon;
+    return (CFG.DOWNLOAD_URL || "").trim();
+  }
 
   // ===========================================================================
   // App State
   // ===========================================================================
   let themeKey = "default";
   let page = "home"; // "home" | "clips" | "backup"
-  let user = null;   // { name, method: "google" | "passcode", email? }
+  let user = null;   // { name, method: "google" | "passcode" }
   let accessToken = null; // In-memory only (never persisted to localStorage)
-  let clips = PREVIEW_CLIPS.slice();
+  let clips = [];
+  let clipsError = "";
+  let clipsLoading = false;
   let authTab = "google";
   let rafId = null;
+  let resizeCleanup = null;
   let toastTimer = null;
 
   // Solar System Camera & Thunderbolt Sequence State
@@ -529,14 +538,14 @@
   }
 
   const PLANETS = [
-    { id: "mercury", name: "Mercury", orbit: 1.12, size: 7.5,  speed: 0.72, spin: 0.35, tilt: 0.03, angle: 0.8,  inc: 0.06, atmo: null, spark: "#cfc9be", vis: 1, visTarget: 1, visVel: 0, flash: 0 },
-    { id: "venus",   name: "Venus",   orbit: 1.50, size: 12.0, speed: 0.54, spin:-0.20, tilt: 0.05, angle: 2.3,  inc:-0.04, atmo: "rgba(255,212,148,0.40)", spark: "#f4cf8d", vis: 1, visTarget: 1, visVel: 0, flash: 0 },
-    { id: "earth",   name: "Earth",   orbit: 1.98, size: 13.5, speed: 0.43, spin: 0.90, tilt: 0.41, angle: 4.1,  inc: 0.02, atmo: "rgba(84,174,255,0.52)", spark: "#5cc4ff", hasMoon: true, vis: 1, visTarget: 1, visVel: 0, flash: 0 },
-    { id: "mars",    name: "Mars",    orbit: 2.44, size: 10.0, speed: 0.35, spin: 0.85, tilt: 0.44, angle: 5.4,  inc:-0.03, atmo: "rgba(232,126,82,0.34)", spark: "#ec784a", vis: 1, visTarget: 1, visVel: 0, flash: 0 },
-    { id: "jupiter", name: "Jupiter", orbit: 3.16, size: 25.0, speed: 0.21, spin: 1.50, tilt: 0.06, angle: 1.6,  inc: 0.02, atmo: "rgba(234,196,154,0.28)", spark: "#e39f68", vis: 1, visTarget: 1, visVel: 0, flash: 0 },
-    { id: "saturn",  name: "Saturn",  orbit: 3.92, size: 20.5, speed: 0.155,spin: 1.35, tilt: 0.46, angle: 3.2,  inc:-0.05, atmo: "rgba(246,222,168,0.28)", spark: "#edd08e", hasRings: true, vis: 1, visTarget: 1, visVel: 0, flash: 0 },
-    { id: "uranus",  name: "Uranus",  orbit: 4.56, size: 14.5, speed: 0.112,spin:-1.00, tilt: 1.12, angle: 5.8,  inc: 0.04, atmo: "rgba(156,238,242,0.36)", spark: "#8ce8ed", thinRing: true, vis: 1, visTarget: 1, visVel: 0, flash: 0 },
-    { id: "neptune", name: "Neptune", orbit: 5.08, size: 14.0, speed: 0.086,spin: 1.05, tilt: 0.49, angle: 0.35, inc:-0.03, atmo: "rgba(82,138,255,0.45)", spark: "#629dff", vis: 1, visTarget: 1, visVel: 0, flash: 0 },
+    { id: "mercury", name: "Mercury", orbit: 1.12, size: 10.0, speed: 0.72, spin: 0.35, tilt: 0.03, angle: 0.8,  inc: 0.06, atmo: null, spark: "#cfc9be", vis: 1, visTarget: 1, visVel: 0, flash: 0 },
+    { id: "venus",   name: "Venus",   orbit: 1.50, size: 15.8, speed: 0.54, spin:-0.20, tilt: 0.05, angle: 2.3,  inc:-0.04, atmo: "rgba(255,212,148,0.40)", spark: "#f4cf8d", vis: 1, visTarget: 1, visVel: 0, flash: 0 },
+    { id: "earth",   name: "Earth",   orbit: 1.98, size: 17.6, speed: 0.43, spin: 0.90, tilt: 0.41, angle: 4.1,  inc: 0.02, atmo: "rgba(84,174,255,0.52)", spark: "#5cc4ff", hasMoon: true, vis: 1, visTarget: 1, visVel: 0, flash: 0 },
+    { id: "mars",    name: "Mars",    orbit: 2.44, size: 13.0, speed: 0.35, spin: 0.85, tilt: 0.44, angle: 5.4,  inc:-0.03, atmo: "rgba(232,126,82,0.34)", spark: "#ec784a", vis: 1, visTarget: 1, visVel: 0, flash: 0 },
+    { id: "jupiter", name: "Jupiter", orbit: 3.16, size: 31.5, speed: 0.21, spin: 1.50, tilt: 0.06, angle: 1.6,  inc: 0.02, atmo: "rgba(234,196,154,0.28)", spark: "#e39f68", vis: 1, visTarget: 1, visVel: 0, flash: 0 },
+    { id: "saturn",  name: "Saturn",  orbit: 3.92, size: 26.0, speed: 0.155,spin: 1.35, tilt: 0.46, angle: 3.2,  inc:-0.05, atmo: "rgba(246,222,168,0.28)", spark: "#edd08e", hasRings: true, vis: 1, visTarget: 1, visVel: 0, flash: 0 },
+    { id: "uranus",  name: "Uranus",  orbit: 4.56, size: 18.5, speed: 0.112,spin:-1.00, tilt: 1.12, angle: 5.8,  inc: 0.04, atmo: "rgba(156,238,242,0.36)", spark: "#8ce8ed", thinRing: true, vis: 1, visTarget: 1, visVel: 0, flash: 0 },
+    { id: "neptune", name: "Neptune", orbit: 5.08, size: 18.0, speed: 0.086,spin: 1.05, tilt: 0.49, angle: 0.35, inc:-0.03, atmo: "rgba(82,138,255,0.45)", spark: "#629dff", vis: 1, visTarget: 1, visVel: 0, flash: 0 },
   ];
 
   const TEX = {};
@@ -680,9 +689,10 @@
 
   function triggerDownloadAndRestore() {
     if (strikeState !== "revealed") return;
-    if (CFG.DOWNLOAD_URL && CFG.DOWNLOAD_URL.trim().length > 0) {
+    const dlUrl = getDownloadUrl();
+    if (dlUrl) {
       const a = document.createElement("a");
-      a.href = CFG.DOWNLOAD_URL.trim();
+      a.href = dlUrl;
       a.rel = "noopener noreferrer";
       a.target = "_blank";
       document.body.appendChild(a);
@@ -863,6 +873,7 @@
     };
     resize();
     window.addEventListener("resize", resize);
+    resizeCleanup = () => window.removeEventListener("resize", resize);
 
     canvas.addEventListener("pointerdown", (e) => {
       dragging = true;
@@ -935,11 +946,11 @@
 
       const cx = w * 0.5 + sxShake;
       const cy = (h < 540 ? h * 0.43 : h * 0.44) + syShake;
-      const maxOrbitPx = Math.min(w * 0.45, h * 0.56, 480);
+      const maxOrbitPx = Math.min(w * 0.48, h * 0.60, 560);
       const unit = maxOrbitPx / 5.25;
-      const boltScale = Math.max(0.68, Math.min(1.18, maxOrbitPx / 380));
+      const boltScale = Math.max(0.80, Math.min(1.42, maxOrbitPx / 335));
       const persp = 920;
-      boltHit = { cx, cy, r: 72 * boltScale };
+      boltHit = { cx, cy, r: 78 * boltScale };
 
       const project = (x3, y3, z3) => {
         const p1 = rotY([x3, y3, z3], yaw);
@@ -962,13 +973,13 @@
 
       if (strikeState === "charging") {
         strikeTimer += dt;
-        if (strikeTimer >= 0.24) {
+        if (strikeTimer >= 0.18) {
           strikeState = "striking";
-          strikeTimer = 0.16; // strike Mercury right away
+          strikeTimer = 0.13; // strike Mercury right away
         }
       } else if (strikeState === "striking") {
         strikeTimer += dt;
-        if (strikeTimer >= 0.165 && strikeIdx < PLANETS.length) {
+        if (strikeTimer >= 0.125 && strikeIdx < PLANETS.length) {
           strikeTimer = 0;
           const pl = PLANETS[strikeIdx++];
           const pos = planetPosMap[pl.id].pt;
@@ -986,12 +997,12 @@
                 shockRings.push({ r: 18, maxR: 190, alpha: 0.65, color: m.arcGlow });
                 syncHeroStateUi();
               }
-            }, 420);
+            }, 300);
           }
         }
       } else if (strikeState === "restoring") {
         strikeTimer += dt;
-        if (strikeTimer >= 0.15 && strikeIdx >= 0) {
+        if (strikeTimer >= 0.115 && strikeIdx >= 0) {
           strikeTimer = 0;
           const pl = PLANETS[strikeIdx--];
           const pos = planetPosMap[pl.id].pt;
@@ -1009,7 +1020,7 @@
                 strikeState = "idle";
                 syncHeroStateUi();
               }
-            }, 420);
+            }, 300);
           }
         }
       }
@@ -1091,7 +1102,7 @@
           const ma = t * 1.9 + pl.angle;
           const mr = pl.size * 2.15 * (unit / 80 + 0.35);
           const mpt = project(x3 + Math.cos(ma) * mr, y3 + Math.sin(ma) * mr * 0.25, z3 + Math.sin(ma) * mr);
-          items.push({ z: mpt.z, kind: "moon", sx: mpt.x, sy: mpt.y, sr: 3.6 * mpt.k * Math.max(0.8, boltScale) * Math.min(1, pl.vis), spinPhase: t * 0.06, ldx: cx - mpt.x, ldy: cy - mpt.y });
+          items.push({ z: mpt.z, kind: "moon", sx: mpt.x, sy: mpt.y, sr: 4.6 * mpt.k * Math.max(0.85, boltScale) * Math.min(1, pl.vis), spinPhase: t * 0.06, ldx: cx - mpt.x, ldy: cy - mpt.y });
         }
       }
 
@@ -1186,21 +1197,21 @@
 
       if (hoverTag) {
         ctx.save();
-        ctx.font = "500 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+        ctx.font = "500 13.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
         const tw = ctx.measureText(hoverTag.text).width;
-        const bx = hoverTag.x - tw / 2 - 11;
-        const by = hoverTag.y - 12;
+        const bx = hoverTag.x - tw / 2 - 13;
+        const by = hoverTag.y - 14;
         ctx.fillStyle = m.surfaceSolid;
         ctx.strokeStyle = m.border;
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.roundRect(bx, by, tw + 22, 24, 12);
+        ctx.roundRect(bx, by, tw + 26, 28, 14);
         ctx.fill();
         ctx.stroke();
         ctx.fillStyle = m.fg;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(hoverTag.text, hoverTag.x, by + 12.5);
+        ctx.fillText(hoverTag.text, hoverTag.x, by + 14.5);
         ctx.restore();
       }
 
@@ -1214,12 +1225,7 @@
   // ===========================================================================
   function startGoogleSignIn() {
     if (!CFG.GOOGLE_CLIENT_ID || !window.google?.accounts?.oauth2) {
-      user = { name: "Preview Player", method: "google" };
-      clips = PREVIEW_CLIPS.slice();
-      page = "clips";
-      closeModal();
-      render();
-      showToast("Preview vault opened");
+      showToast("Google sign-in is unavailable right now — please refresh.");
       return;
     }
     const tokenClient = window.google.accounts.oauth2.initTokenClient({
@@ -1235,14 +1241,19 @@
           const profRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
             headers: { Authorization: `Bearer ${accessToken}` },
           });
+          if (!profRes.ok) throw new Error("userinfo failed");
           const prof = await profRes.json();
           user = { name: prof.name || prof.email || "Bolt User", method: "google" };
-          await loadDriveClips();
           page = "clips";
           closeModal();
+          await loadDriveClips();
           render();
         } catch {
+          accessToken = null;
+          clips = [];
+          clipsError = "Could not connect to your Google account right now.";
           showToast("Could not load Drive clips");
+          render();
         }
       },
     });
@@ -1250,22 +1261,49 @@
   }
 
   async function loadDriveClips() {
-    if (!accessToken) return;
-    const q = encodeURIComponent("trashed = false and mimeType contains 'video/'");
-    const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,createdTime,size,thumbnailLink,appProperties)&orderBy=createdTime desc&pageSize=60`;
-    const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
-    if (!res.ok) return;
-    const data = await res.json();
-    const files = Array.isArray(data.files) ? data.files : [];
-    clips = files.map((f, idx) => ({
-      id: f.appProperties?.bolt_id || f.id,
-      title: f.appProperties?.title || f.name.replace(/\.[^/.]+$/, ""),
-      dur: f.appProperties?.duration || "Clip",
-      date: f.createdTime ? new Date(f.createdTime).toLocaleDateString() : "",
-      backed: true,
-      thumbUrl: f.thumbnailLink || "",
-      grad: PREVIEW_CLIPS[idx % PREVIEW_CLIPS.length].grad,
-    }));
+    if (!accessToken) {
+      clips = [];
+      clipsError = "Sign in with Google to load your Drive clips.";
+      return;
+    }
+    clipsLoading = true;
+    clipsError = "";
+    render();
+    try {
+      const q = encodeURIComponent("trashed = false and mimeType contains 'video/'");
+      const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,createdTime,size,thumbnailLink,appProperties)&orderBy=createdTime desc&pageSize=60`;
+      const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
+      if (res.status === 401 || res.status === 403) {
+        accessToken = null;
+        clips = [];
+        clipsError = "Your Google session expired. Sign in again to view your clips.";
+        showToast("Please sign in with Google again");
+        return;
+      }
+      if (!res.ok) {
+        clips = [];
+        clipsError = "Could not load your Google Drive clips right now. Please try again.";
+        showToast("Could not load Drive clips");
+        return;
+      }
+      const data = await res.json();
+      const files = Array.isArray(data.files) ? data.files : [];
+      clips = files.map((f, idx) => ({
+        id: f.appProperties?.bolt_id || f.id,
+        title: f.appProperties?.title || f.name.replace(/\.[^/.]+$/, ""),
+        dur: f.appProperties?.duration || "Clip",
+        date: f.createdTime ? new Date(f.createdTime).toLocaleDateString() : "",
+        backed: true,
+        thumbUrl: f.thumbnailLink || "",
+        grad: CARD_GRADS[idx % CARD_GRADS.length],
+      }));
+    } catch {
+      clips = [];
+      clipsError = "Could not reach Google Drive right now. Check your connection and try again.";
+      showToast("Could not load Drive clips");
+    } finally {
+      clipsLoading = false;
+    }
   }
 
   // ===========================================================================
@@ -1290,7 +1328,7 @@
           <div class="modal-head">
             <div style="display:flex;align-items:center;gap:10px;">
               <span class="brand-badge">
-                <svg width="13" height="15" viewBox="0 0 14 16" fill="none"><path d="M8.5 1L2 9h4.6L5.5 15 12 7H7.4L8.5 1z" fill="currentColor"/></svg>
+                <svg width="16" height="18" viewBox="0 0 14 16" fill="none"><path d="M8.5 1L2 9h4.6L5.5 15 12 7H7.4L8.5 1z" fill="currentColor"/></svg>
               </span>
               <div>
                 <h3>Sign in to Bolt</h3>
@@ -1313,11 +1351,14 @@
               <button data-info title="How Drive backup works">i</button>
             </div>
           ` : `
-            <form data-pass-form style="display:flex;flex-direction:column;gap:10px;">
+            <form data-pass-form style="display:flex;flex-direction:column;gap:12px;">
               <input class="field" name="username" type="text" placeholder="Username" required autocomplete="username" />
               <input class="field" name="passcode" type="password" inputmode="numeric" placeholder="Passcode" required autocomplete="current-password" />
               <button class="matte-btn btn-primary" type="submit" style="width:100%;">Enter My Clips</button>
             </form>
+            <div class="note-box">
+              <span>Passcode clips stay privately inside Bolt on your PC. Sign in with Google to see Drive backups online.</span>
+            </div>
           `}
         </div>
       `, (root) => {
@@ -1330,12 +1371,14 @@
         root.querySelector("[data-pass-form]")?.addEventListener("submit", (e) => {
           e.preventDefault();
           const u = e.target.username.value.trim() || "Player";
+          accessToken = null;
           user = { name: u, method: "passcode" };
-          clips = PREVIEW_CLIPS.slice();
+          clips = [];
+          clipsError = "";
           page = "clips";
           closeModal();
           render();
-          showToast("Signed in to preview vault");
+          showToast("Signed in — passcode clips stay inside Bolt");
         });
       });
     };
@@ -1369,8 +1412,9 @@
     `, (root) => {
       root.querySelector("[data-close]")?.addEventListener("click", closeModal);
       root.querySelector("[data-dl]")?.addEventListener("click", () => {
-        if (CFG.DOWNLOAD_URL) {
-          window.open(CFG.DOWNLOAD_URL, "_blank", "noopener,noreferrer");
+        const dlUrl = getDownloadUrl();
+        if (dlUrl) {
+          window.open(dlUrl, "_blank", "noopener,noreferrer");
         } else {
           showToast("Installer link coming soon");
         }
@@ -1429,7 +1473,7 @@
       <header class="site-header">
         <button class="matte-btn brand-btn" data-nav="home">
           <span class="brand-badge">
-            <svg width="13" height="15" viewBox="0 0 14 16" fill="none"><path d="M8.5 1L2 9h4.6L5.5 15 12 7H7.4L8.5 1z" fill="currentColor"/></svg>
+            <svg width="16" height="18" viewBox="0 0 14 16" fill="none"><path d="M8.5 1L2 9h4.6L5.5 15 12 7H7.4L8.5 1z" fill="currentColor"/></svg>
           </span>
           <span>Bolt</span>
         </button>
@@ -1467,6 +1511,8 @@
     appEl.querySelector("[data-signout]")?.addEventListener("click", () => {
       user = null;
       accessToken = null;
+      clips = [];
+      clipsError = "";
       page = "home";
       render();
     });
@@ -1480,7 +1526,7 @@
         <div class="hero-overlay">
           <div id="downloadRevealWrap" class="download-reveal-wrap ${showDl ? "shown-btn" : "hidden-btn"}">
             <button class="matte-btn download-bolt-btn" data-download-restore>
-              <svg width="13" height="15" viewBox="0 0 14 16" fill="none"><path d="M8.5 1L2 9h4.6L5.5 15 12 7H7.4L8.5 1z" fill="currentColor"/></svg>
+              <svg width="16" height="18" viewBox="0 0 14 16" fill="none"><path d="M8.5 1L2 9h4.6L5.5 15 12 7H7.4L8.5 1z" fill="currentColor"/></svg>
               <span>Download Bolt</span>
             </button>
           </div>
@@ -1488,7 +1534,7 @@
           <p class="hero-slogan">As fast as a lightning bolt, as lightweight as a nutbolt.</p>
           <div class="hero-ctas">
             <button class="matte-btn btn-secondary" data-auth-google>
-              <svg width="15" height="15" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.8-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.6l4 3.1c1-2.9 3.6-4.9 6.8-4.9z"/></svg>
+              <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.2-2.1 3.5-5.1 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.8-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.6l4 3.1c1-2.9 3.6-4.9 6.8-4.9z"/></svg>
               <span>Continue with Google</span>
             </button>
             <button class="matte-btn btn-ghost" data-auth-pass>Passcode</button>
@@ -1504,29 +1550,52 @@
     if (!user) {
       return `
         <section class="narrow-wrap">
-          <h2 style="margin:0;font-size:32px;font-weight:600;letter-spacing:-0.02em;">My Clips</h2>
-          <p style="margin:0;font-size:13.5px;color:var(--muted);line-height:1.6;">Sign in to view only your own recordings. Choose any clip to open and play it inside Bolt.</p>
-          <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:10px;">
+          <h2 style="margin:0;font-size:36px;font-weight:600;letter-spacing:-0.02em;">My Clips</h2>
+          <p style="margin:0;font-size:15px;color:var(--muted);line-height:1.6;">Sign in to view only your own recordings. Choose any clip to open and play it inside Bolt.</p>
+          <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:12px;">
             <button class="matte-btn btn-primary" data-auth-google>Continue with Google</button>
-            <button class="matte-btn btn-secondary" data-auth-pass>Username & Passcode</button>
+            <button class="matte-btn btn-secondary" data-auth-pass>Username &amp; Passcode</button>
           </div>
         </section>
       `;
     }
+    const isGoogle = user.method === "google";
+    const hasBacked = isGoogle && clips.some((c) => c.backed);
     return `
       <section class="page-wrap">
         <div class="section-head">
           <div>
             <h2>My Clips</h2>
-            <p>${escapeHtml(user.name)} · Private to you</p>
+            <p>${escapeHtml(user.name)} · ${isGoogle ? "Private Drive vault" : "Stored inside Bolt on your PC"}</p>
           </div>
-          <div style="display:flex;align-items:center;gap:8px;">
-            <button class="matte-btn btn-primary" data-open-restore>Restore from Drive</button>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            ${isGoogle && accessToken ? `<button class="matte-btn btn-secondary" data-refresh-drive>Refresh</button>` : ""}
+            ${hasBacked ? `<button class="matte-btn btn-primary" data-open-restore>Restore from Drive</button>` : ""}
             <button class="matte-btn btn-icon" data-nav="backup" title="Backup guide">i</button>
           </div>
         </div>
-        ${clips.length === 0 ? `
-          <div class="info-card" style="text-align:center;padding:42px 24px;">
+        ${!isGoogle ? `
+          <div class="info-card" style="text-align:center;padding:52px 28px;display:flex;flex-direction:column;align-items:center;gap:14px;">
+            <h3>Your passcode clips stay inside Bolt</h3>
+            <p style="max-width:520px;">Username and passcode clips are kept privately on your PC and are never uploaded here. Sign in with Google to view clips backed up to your own Drive.</p>
+            <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:6px;">
+              <button class="matte-btn btn-primary" data-auth-google>Continue with Google</button>
+              <button class="matte-btn btn-secondary" data-dl-direct>Download Bolt</button>
+            </div>
+          </div>
+        ` : clipsLoading ? `
+          <div class="info-card" style="text-align:center;padding:48px 24px;">
+            <h3>Loading your clips...</h3>
+            <p>Checking your private Bolt Clips folder on Google Drive.</p>
+          </div>
+        ` : clipsError ? `
+          <div class="info-card" style="text-align:center;padding:48px 24px;display:flex;flex-direction:column;align-items:center;gap:14px;">
+            <h3>Could not load clips</h3>
+            <p style="max-width:480px;">${escapeHtml(clipsError)}</p>
+            <button class="matte-btn btn-primary" data-auth-google>Sign in with Google</button>
+          </div>
+        ` : clips.length === 0 ? `
+          <div class="info-card" style="text-align:center;padding:52px 28px;">
             <h3>No backed-up clips yet</h3>
             <p>When you play a clip inside Bolt and choose to save it to Drive, it will appear right here.</p>
           </div>
@@ -1537,7 +1606,7 @@
                 <div class="clip-thumb" style="background:${escapeHtml(c.grad)};">
                   ${c.thumbUrl ? `<img src="${escapeHtml(c.thumbUrl)}" alt="" loading="lazy" />` : `
                     <div class="play-bubble">
-                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M4.5 2.5L13 8l-8.5 5.5v-11z" fill="white"/></svg>
+                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4.5 2.5L13 8l-8.5 5.5v-11z" fill="white"/></svg>
                     </div>
                   `}
                   <span class="clip-badge ${c.backed ? "drive" : ""}">${c.backed ? "Drive" : "Local"}</span>
@@ -1593,6 +1662,7 @@
 
   function render() {
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+    if (resizeCleanup) { resizeCleanup(); resizeCleanup = null; }
     applyThemeVars();
     appEl.innerHTML = `
       ${renderHeaderHtml()}
@@ -1617,6 +1687,15 @@
     appEl.querySelectorAll("[data-auth-google]").forEach((b) => b.addEventListener("click", () => openAuth("google")));
     appEl.querySelectorAll("[data-auth-pass]").forEach((b) => b.addEventListener("click", () => openAuth("passcode")));
     appEl.querySelector("[data-download-restore]")?.addEventListener("click", triggerDownloadAndRestore);
+    appEl.querySelector("[data-dl-direct]")?.addEventListener("click", () => {
+      const dlUrl = getDownloadUrl();
+      if (dlUrl) window.open(dlUrl, "_blank", "noopener,noreferrer");
+      else showToast("Installer link coming soon");
+    });
+    appEl.querySelector("[data-refresh-drive]")?.addEventListener("click", async () => {
+      await loadDriveClips();
+      render();
+    });
     appEl.querySelector("[data-open-restore]")?.addEventListener("click", openRestoreModal);
     appEl.querySelectorAll("[data-play]").forEach((b) => b.addEventListener("click", () => openPlayGate(b.dataset.play)));
 
