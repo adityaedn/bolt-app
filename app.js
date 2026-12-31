@@ -1798,7 +1798,7 @@
         <div class="section-head">
           <div>
             <h2>My Clips</h2>
-            <p>${escapeHtml(user.name)} · ${isGoogle ? "Private Drive vault" : "Private thumbnail vault"}</p>
+            <p>${escapeHtml(user.name)} · Only your account’s clips</p>
           </div>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
             ${(isGoogle && accessToken) || (!isGoogle && vaultToken) ? `<button class="matte-btn btn-secondary" data-refresh-drive>Refresh</button>` : ""}
@@ -1809,7 +1809,7 @@
         ${clipsLoading ? `
           <div class="info-card" style="text-align:center;padding:48px 24px;">
             <h3>Loading your clips...</h3>
-            <p>${isGoogle ? "Checking your private Bolt Clips folder on Google Drive." : "Loading your private clip thumbnails."}</p>
+            <p>Fetching clips saved under your account.</p>
           </div>
         ` : clipsError ? `
           <div class="info-card" style="text-align:center;padding:48px 24px;display:flex;flex-direction:column;align-items:center;gap:14px;">
@@ -1819,10 +1819,8 @@
           </div>
         ` : clips.length === 0 ? `
           <div class="info-card" style="text-align:center;padding:52px 28px;">
-            <h3>${isGoogle ? "No backed-up clips yet" : "No clip thumbnails synced yet"}</h3>
-            <p>${isGoogle
-              ? "When you play a clip inside Bolt and choose to save it to Drive, it will appear right here."
-              : "Sign in with this same username and passcode inside Bolt on your PC and record a clip — its thumbnail and name will appear right here."}</p>
+            <h3>No clips yet on this account</h3>
+            <p>Sign in with this same account inside Bolt on your PC and record a clip — only clips recorded under this account will appear right here.</p>
           </div>
         ` : `
           <div class="cards-grid">
@@ -1834,7 +1832,7 @@
                       <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4.5 2.5L13 8l-8.5 5.5v-11z" fill="white"/></svg>
                     </div>
                   `}
-                  <span class="clip-badge ${c.backed ? "drive" : ""}">${c.backed ? "Drive" : (c.vault ? "Vault" : "Local")}</span>
+                  <span class="clip-badge">My Clip</span>
                   <span class="clip-dur">${escapeHtml(c.dur)}</span>
                 </div>
                 <div class="clip-meta">
