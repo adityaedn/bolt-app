@@ -974,33 +974,6 @@
       yaw += (targetYaw + hoverOffsetX - yaw) * 0.08;
       if (!dragging) targetYaw += dt * 0.032;
 
-      // Playful idle pulse ring + occasional mini sparks around the center Bolt so visitors see it's clickable
-      if (strikeState === "idle") {
-        idlePulseAt += dt;
-        idleSparkAt += dt;
-        if (idlePulseAt >= 2.2) {
-          idlePulseAt = 0;
-          shockRings.push({ r: 22, maxR: 112, alpha: 0.42, color: m.arcGlow });
-        }
-        if (idleSparkAt >= 0.9) {
-          idleSparkAt = 0;
-          const ang = Math.random() * Math.PI * 2;
-          const dist = 24 + Math.random() * 20;
-          const spx = cx + Math.cos(ang) * dist;
-          const spy = cy + Math.sin(ang) * dist;
-          particles.push({
-            x: spx,
-            y: spy,
-            vx: Math.cos(ang) * (24 + Math.random() * 34),
-            vy: Math.sin(ang) * (24 + Math.random() * 34),
-            r: 1.5 + Math.random() * 1.4,
-            color: m.arcCore,
-            life: 0.35 + Math.random() * 0.25,
-            maxLife: 0.60,
-          });
-        }
-      }
-
       shakeMag = Math.max(0, shakeMag - dt * 18);
       const sxShake = shakeMag > 0.1 ? (Math.random() - 0.5) * shakeMag * 2 : 0;
       const syShake = shakeMag > 0.1 ? (Math.random() - 0.5) * shakeMag * 2 : 0;
@@ -1012,6 +985,31 @@
       const boltScale = Math.max(0.80, Math.min(1.42, maxOrbitPx / 335));
       const persp = 920;
       boltHit = { cx, cy, r: 78 * boltScale };
+
+      // Playful idle pulse ring + occasional mini sparks around the center Bolt (after cx/cy init!)
+      if (strikeState === "idle") {
+        idlePulseAt += dt;
+        idleSparkAt += dt;
+        if (idlePulseAt >= 2.2) {
+          idlePulseAt = 0;
+          shockRings.push({ r: 22, maxR: 112, alpha: 0.42, color: m.arcGlow });
+        }
+        if (idleSparkAt >= 0.9) {
+          idleSparkAt = 0;
+          const ang = Math.random() * Math.PI * 2;
+          const dist = 24 + Math.random() * 20;
+          particles.push({
+            x: cx + Math.cos(ang) * dist,
+            y: cy + Math.sin(ang) * dist,
+            vx: Math.cos(ang) * (24 + Math.random() * 34),
+            vy: Math.sin(ang) * (24 + Math.random() * 34),
+            r: 1.5 + Math.random() * 1.4,
+            color: m.arcCore,
+            life: 0.35 + Math.random() * 0.25,
+            maxLife: 0.60,
+          });
+        }
+      }
 
       const project = (x3, y3, z3) => {
         const p1 = rotY([x3, y3, z3], yaw);
