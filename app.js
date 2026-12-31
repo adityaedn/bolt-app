@@ -903,6 +903,9 @@
         targetYaw += (e.clientX - lx) * 0.008;
         targetTilt = Math.max(0.14, Math.min(1.08, targetTilt + (e.clientY - ly) * 0.006));
         lx = e.clientX; ly = e.clientY;
+      } else {
+        hoverOffsetX = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 0.14;
+        hoverOffsetY = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 0.08;
       }
       hoveredBolt = Math.hypot(px - boltHit.cx, py - boltHit.cy) <= boltHit.r;
       hoveredPlanet = null;
@@ -952,12 +955,6 @@
     let idleSparkAt = 0;
     let hoverOffsetX = 0;
     let hoverOffsetY = 0;
-    canvas.addEventListener("pointermove", (e) => {
-      if (dragging) return;
-      const rect = canvas.getBoundingClientRect();
-      hoverOffsetX = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 0.14;
-      hoverOffsetY = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 0.08;
-    });
     canvas.addEventListener("pointerleave", () => { hoverOffsetX = 0; hoverOffsetY = 0; hoveredBolt = false; hoveredPlanet = null; });
 
     const loop = (now) => {
@@ -1527,7 +1524,7 @@
               Continue with Google
             </button>
             <div class="note-box">
-              <span>Links your personal Bolt Clips folder on Drive.</span>
+              <span>Shows only your Google account’s clips.</span>
               <button data-info title="How Drive backup works">i</button>
             </div>
           ` : `
@@ -1542,7 +1539,7 @@
               <button class="matte-btn btn-primary" type="submit" style="width:100%;">${passMode === "register" ? "Create & Enter My Clips" : "Enter My Clips"}</button>
             </form>
             <div class="note-box">
-              <span>Shows only your own clip thumbnails and names. Videos stay privately on your PC.</span>
+              <span>Shows only your passcode account’s clips. Videos stay private on your PC.</span>
             </div>
           `}
         </div>
