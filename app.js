@@ -323,11 +323,13 @@
   let page = "home"; // "home" | "clips" | "backup"
   let user = null;   // { name, method: "google" | "passcode" }
   let accessToken = null; // In-memory only (never persisted to localStorage)
+  let vaultToken = null;  // In-memory only for username/passcode thumbnail vault
   let clips = [];
   let clipBlobUrls = [];
   let clipsError = "";
   let clipsLoading = false;
   let authTab = "google";
+  let passMode = "login"; // "login" | "register"
   let rafId = null;
   let resizeCleanup = null;
   let toastTimer = null;
@@ -1238,6 +1240,7 @@
           return;
         }
         accessToken = resp.access_token;
+        vaultToken = null;
         try {
           const profRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {
             headers: { Authorization: `Bearer ${accessToken}` },
@@ -1280,6 +1283,73 @@
       return url;
     } catch {
       return "";
+    }
+  }
+
+  async function fetchVaultThumbBlob(clipId) {
+    if (!vaultToken || !clipId || !CFG.VAULT_API_URL) return "";
+    try {
+      const r = await fetch(`${CFG.VAULT_API_URL}/api/thumb/${encodeURIComponent(clipId)}`, {
+        headers: { Authorization: `Bearer ${vaultToken}` },
+      });
+      if (!r.ok) return "";
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      clipBlobUrls.push(url);
+      return url;
+    } catch {
+      return "";
+    }
+  }
+
+  async function loadVaultClips() {
+    clearClipBlobs();
+    if (!vaultToken || !CFG.VAULT_API_URL) {
+      clips = [];
+      clipsError = "Sign in with your username and passcode to view your clip thumbnails.";
+      return;
+    }
+    clipsLoading = true;
+    clipsError = "";
+    render();
+    try {
+      const res = await fetch(`${CFG.VAULT_API_URL}/api/clips`, {
+        headers: { Authorization: `Bearer ${vaultToken}` },
+      });
+      if (res.status === 401 || res.status === 403) {
+        vaultToken = null;
+        clips = [];
+        clipsError = "Your session expired. Sign in again to view your thumbnails.";
+        showToast("Please sign in again");
+        return;
+      }
+      if (!res.ok) {
+        clips = [];
+        clipsError = "Could not load your clip thumbnails right now. Please try again.";
+        return;
+      }
+      const data = await res.json();
+      const items = Array.isArray(data.clips) ? data.clips : [];
+      clips = await Promise.all(
+        items.map(async (c, idx) => {
+          const thumbUrl = c.has_thumb ? await fetchVaultThumbBlob(c.id) : "";
+          return {
+            id: c.id,
+            title: c.title || "Clip",
+            dur: c.dur || "Clip",
+            date: c.created_at ? new Date(c.created_at).toLocaleDateString() : "",
+            backed: false,
+            vault: true,
+            thumbUrl,
+            grad: CARD_GRADS[idx % CARD_GRADS.length],
+          };
+        })
+      );
+    } catch {
+      clips = [];
+      clipsError = "Could not reach the Bolt vault right now. Check your connection and try again.";
+    } finally {
+      clipsLoading = false;
     }
   }
 
@@ -1396,13 +1466,18 @@
               <button data-info title="How Drive backup works">i</button>
             </div>
           ` : `
+            <div class="seg-switch" style="margin-bottom:4px;">
+              <button data-pmode="login" class="${passMode === "login" ? "active" : ""}">Sign in</button>
+              <button data-pmode="register" class="${passMode === "register" ? "active" : ""}">Create account</button>
+            </div>
             <form data-pass-form style="display:flex;flex-direction:column;gap:12px;">
-              <input class="field" name="username" type="text" placeholder="Username" required autocomplete="username" />
-              <input class="field" name="passcode" type="password" inputmode="numeric" placeholder="Passcode" required autocomplete="current-password" />
-              <button class="matte-btn btn-primary" type="submit" style="width:100%;">Enter My Clips</button>
+              <input class="field" name="username" type="text" placeholder="Username" required minlength="2" maxlength="24" autocomplete="username" />
+              <input class="field" name="passcode" type="password" placeholder="Passcode (min 4 chars)" required minlength="4" maxlength="128" autocomplete="${passMode === "register" ? "new-password" : "current-password"}" />
+              <div data-pass-err style="display:none;color:#ff7b7b;font-size:12px;line-height:1.4;"></div>
+              <button class="matte-btn btn-primary" type="submit" style="width:100%;">${passMode === "register" ? "Create & Enter My Clips" : "Enter My Clips"}</button>
             </form>
             <div class="note-box">
-              <span>Passcode clips stay privately inside Bolt on your PC. Sign in with Google to see Drive backups online.</span>
+              <span>Shows only your own clip thumbnails and names. Videos stay privately on your PC.</span>
             </div>
           `}
         </div>
@@ -1411,19 +1486,50 @@
         root.querySelectorAll("[data-tab]").forEach((b) => {
           b.addEventListener("click", () => { authTab = b.dataset.tab; paint(); });
         });
+        root.querySelectorAll("[data-pmode]").forEach((b) => {
+          b.addEventListener("click", () => { passMode = b.dataset.pmode; paint(); });
+        });
         root.querySelector("[data-google]")?.addEventListener("click", startGoogleSignIn);
         root.querySelector("[data-info]")?.addEventListener("click", () => { page = "backup"; closeModal(); render(); });
-        root.querySelector("[data-pass-form]")?.addEventListener("submit", (e) => {
+        root.querySelector("[data-pass-form]")?.addEventListener("submit", async (e) => {
           e.preventDefault();
-          const u = e.target.username.value.trim() || "Player";
-          accessToken = null;
-          user = { name: u, method: "passcode" };
-          clips = [];
-          clipsError = "";
-          page = "clips";
-          closeModal();
-          render();
-          showToast("Signed in — passcode clips stay inside Bolt");
+          const errEl = root.querySelector("[data-pass-err]");
+          const submitBtn = root.querySelector('button[type="submit"]');
+          const username = e.target.username.value.trim();
+          const password = e.target.passcode.value;
+          if (!CFG.VAULT_API_URL) {
+            if (errEl) { errEl.textContent = "Account service is unavailable right now."; errEl.style.display = "block"; }
+            return;
+          }
+          if (errEl) errEl.style.display = "none";
+          if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = passMode === "register" ? "Creating..." : "Signing in..."; }
+          try {
+            const ep = passMode === "register" ? "/api/auth/register" : "/api/auth/login";
+            const res = await fetch(`${CFG.VAULT_API_URL}${ep}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ username, password }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.token) {
+              const msg = data.error === "vault_kv_not_bound"
+                ? "Thumbnail vault setup is finishing — check back in a moment."
+                : (data.error || "Could not sign in. Check your username and passcode.");
+              if (errEl) { errEl.textContent = msg; errEl.style.display = "block"; }
+              if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = passMode === "register" ? "Create & Enter My Clips" : "Enter My Clips"; }
+              return;
+            }
+            accessToken = null;
+            vaultToken = data.token;
+            user = { name: data.user?.username || username, method: "passcode" };
+            page = "clips";
+            closeModal();
+            await loadVaultClips();
+            render();
+          } catch {
+            if (errEl) { errEl.textContent = "Could not reach the Bolt vault right now. Please try again."; errEl.style.display = "block"; }
+            if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = passMode === "register" ? "Create & Enter My Clips" : "Enter My Clips"; }
+          }
         });
       });
     };
@@ -1554,9 +1660,17 @@
     appEl.querySelector("[data-reset-theme]")?.addEventListener("click", () => setTheme("default"));
     appEl.querySelector("[data-signin]")?.addEventListener("click", () => openAuth("google"));
     appEl.querySelector("[data-signout]")?.addEventListener("click", () => {
+      if (vaultToken && CFG.VAULT_API_URL) {
+        const tok = vaultToken;
+        fetch(`${CFG.VAULT_API_URL}/api/auth/logout`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${tok}` },
+        }).catch(() => {});
+      }
       clearClipBlobs();
       user = null;
       accessToken = null;
+      vaultToken = null;
       clips = [];
       clipsError = "";
       page = "home";
@@ -1612,38 +1726,31 @@
         <div class="section-head">
           <div>
             <h2>My Clips</h2>
-            <p>${escapeHtml(user.name)} · ${isGoogle ? "Private Drive vault" : "Stored inside Bolt on your PC"}</p>
+            <p>${escapeHtml(user.name)} · ${isGoogle ? "Private Drive vault" : "Private thumbnail vault"}</p>
           </div>
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            ${isGoogle && accessToken ? `<button class="matte-btn btn-secondary" data-refresh-drive>Refresh</button>` : ""}
+            ${(isGoogle && accessToken) || (!isGoogle && vaultToken) ? `<button class="matte-btn btn-secondary" data-refresh-drive>Refresh</button>` : ""}
             ${hasBacked ? `<button class="matte-btn btn-primary" data-open-restore>Restore from Drive</button>` : ""}
             <button class="matte-btn btn-icon" data-nav="backup" title="Backup guide">i</button>
           </div>
         </div>
-        ${!isGoogle ? `
-          <div class="info-card" style="text-align:center;padding:52px 28px;display:flex;flex-direction:column;align-items:center;gap:14px;">
-            <h3>Your passcode clips stay inside Bolt</h3>
-            <p style="max-width:520px;">Username and passcode clips are kept privately on your PC and are never uploaded here. Sign in with Google to view clips backed up to your own Drive.</p>
-            <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:6px;">
-              <button class="matte-btn btn-primary" data-auth-google>Continue with Google</button>
-              <button class="matte-btn btn-secondary" data-dl-direct>Download Bolt</button>
-            </div>
-          </div>
-        ` : clipsLoading ? `
+        ${clipsLoading ? `
           <div class="info-card" style="text-align:center;padding:48px 24px;">
             <h3>Loading your clips...</h3>
-            <p>Checking your private Bolt Clips folder on Google Drive.</p>
+            <p>${isGoogle ? "Checking your private Bolt Clips folder on Google Drive." : "Loading your private clip thumbnails."}</p>
           </div>
         ` : clipsError ? `
           <div class="info-card" style="text-align:center;padding:48px 24px;display:flex;flex-direction:column;align-items:center;gap:14px;">
             <h3>Could not load clips</h3>
             <p style="max-width:480px;">${escapeHtml(clipsError)}</p>
-            <button class="matte-btn btn-primary" data-auth-google>Sign in with Google</button>
+            <button class="matte-btn btn-primary" ${isGoogle ? "data-auth-google" : "data-auth-pass"}>${isGoogle ? "Sign in with Google" : "Sign in again"}</button>
           </div>
         ` : clips.length === 0 ? `
           <div class="info-card" style="text-align:center;padding:52px 28px;">
-            <h3>No backed-up clips yet</h3>
-            <p>When you play a clip inside Bolt and choose to save it to Drive, it will appear right here.</p>
+            <h3>${isGoogle ? "No backed-up clips yet" : "No clip thumbnails synced yet"}</h3>
+            <p>${isGoogle
+              ? "When you play a clip inside Bolt and choose to save it to Drive, it will appear right here."
+              : "Sign in with this same username and passcode inside Bolt on your PC and record a clip — its thumbnail and name will appear right here."}</p>
           </div>
         ` : `
           <div class="cards-grid">
@@ -1655,7 +1762,7 @@
                       <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M4.5 2.5L13 8l-8.5 5.5v-11z" fill="white"/></svg>
                     </div>
                   `}
-                  <span class="clip-badge ${c.backed ? "drive" : ""}">${c.backed ? "Drive" : "Local"}</span>
+                  <span class="clip-badge ${c.backed ? "drive" : ""}">${c.backed ? "Drive" : (c.vault ? "Vault" : "Local")}</span>
                   <span class="clip-dur">${escapeHtml(c.dur)}</span>
                 </div>
                 <div class="clip-meta">
@@ -1739,7 +1846,11 @@
       else showToast("Installer link coming soon");
     });
     appEl.querySelector("[data-refresh-drive]")?.addEventListener("click", async () => {
-      await loadDriveClips();
+      if (user?.method === "google") {
+        await loadDriveClips();
+      } else {
+        await loadVaultClips();
+      }
       render();
     });
     appEl.querySelector("[data-open-restore]")?.addEventListener("click", openRestoreModal);
