@@ -662,19 +662,29 @@
   function syncHeroStateUi() {
     const wrap = document.getElementById("downloadRevealWrap");
     const hint = document.getElementById("heroHint");
+    const s1 = document.getElementById("guideStep1");
+    const s2 = document.getElementById("guideStep2");
+    const s3 = document.getElementById("guideStep3");
     if (wrap) {
       const show = strikeState === "revealed";
       wrap.classList.toggle("shown-btn", show);
       wrap.classList.toggle("hidden-btn", !show);
     }
+    if (s1 && s2 && s3) {
+      s1.classList.toggle("active", strikeState === "idle");
+      s1.classList.toggle("done", strikeState !== "idle");
+      s2.classList.toggle("active", strikeState === "charging" || strikeState === "striking");
+      s2.classList.toggle("done", strikeState === "revealed" || strikeState === "restoring");
+      s3.classList.toggle("active", strikeState === "revealed" || strikeState === "restoring");
+    }
     if (hint) {
       hint.textContent =
         strikeState === "idle"
-          ? "Click the bolt for a surprise · Click any planet for its world"
+          ? "Tap the floating Bolt above (or Step 1 below) to unlock Download · Click any planet for its theme"
           : strikeState === "charging" || strikeState === "striking"
-          ? "Launching thunderbolt..."
+          ? "Launching thunderbolt across the solar system..."
           : strikeState === "revealed"
-          ? "Click Download to bring every planet back"
+          ? "Tap Download Bolt above — the thunderbolt restores every planet!"
           : "Restoring the solar system...";
     }
   }
@@ -711,6 +721,8 @@
     shakeMag = 3;
     const m = THEMES[themeKey];
     shockRings.push({ r: 18, maxR: 160, alpha: 0.65, color: m.restoreArcGlow });
+    spawnBurst(boltHit.cx || window.innerWidth * 0.5, boltHit.cy || 260, m.restoreArcGlow, false);
+    spawnBurst(boltHit.cx || window.innerWidth * 0.5, boltHit.cy || 260, m.arcCore, false);
     syncHeroStateUi();
   }
 
@@ -918,7 +930,15 @@
         for (let i = screenPlanets.length - 1; i >= 0; i--) {
           const sp = screenPlanets[i];
           if (sp.vis > 0.25 && Math.hypot(px - sp.sx, py - sp.sy) <= sp.sr + 12) {
+            const targetPl = PLANETS.find((p) => p.id === sp.id);
+            if (targetPl) {
+              targetPl.flash = 0.85;
+              targetPl.visVel = 2.4;
+              spawnBurst(sp.sx, sp.sy, targetPl.spark, false);
+              shockRings.push({ r: sp.sr * 0.6, maxR: sp.sr + 38, alpha: 0.65, color: targetPl.spark, x: sp.sx, y: sp.sy });
+            }
             setTheme(sp.id);
+            showToast(`${sp.name} theme active`);
             return;
           }
         }
@@ -928,6 +948,17 @@
 
     let t = 0;
     let lastNow = performance.now();
+    let idlePulseAt = 0;
+    let idleSparkAt = 0;
+    let hoverOffsetX = 0;
+    let hoverOffsetY = 0;
+    canvas.addEventListener("pointermove", (e) => {
+      if (dragging) return;
+      const rect = canvas.getBoundingClientRect();
+      hoverOffsetX = ((e.clientX - rect.left) / Math.max(1, rect.width) - 0.5) * 0.14;
+      hoverOffsetY = ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 0.08;
+    });
+    canvas.addEventListener("pointerleave", () => { hoverOffsetX = 0; hoverOffsetY = 0; hoveredBolt = false; hoveredPlanet = null; });
 
     const loop = (now) => {
       if (page !== "home") { window.removeEventListener("resize", resize); return; }
@@ -939,9 +970,36 @@
       const h = canvas.getBoundingClientRect().height;
       ctx.clearRect(0, 0, w, h);
 
-      tiltX += (targetTilt - tiltX) * 0.08;
-      yaw += (targetYaw - yaw) * 0.08;
+      tiltX += (targetTilt + hoverOffsetY - tiltX) * 0.08;
+      yaw += (targetYaw + hoverOffsetX - yaw) * 0.08;
       if (!dragging) targetYaw += dt * 0.032;
+
+      // Playful idle pulse ring + occasional mini sparks around the center Bolt so visitors see it's clickable
+      if (strikeState === "idle") {
+        idlePulseAt += dt;
+        idleSparkAt += dt;
+        if (idlePulseAt >= 2.2) {
+          idlePulseAt = 0;
+          shockRings.push({ r: 22, maxR: 112, alpha: 0.42, color: m.arcGlow });
+        }
+        if (idleSparkAt >= 0.9) {
+          idleSparkAt = 0;
+          const ang = Math.random() * Math.PI * 2;
+          const dist = 24 + Math.random() * 20;
+          const spx = cx + Math.cos(ang) * dist;
+          const spy = cy + Math.sin(ang) * dist;
+          particles.push({
+            x: spx,
+            y: spy,
+            vx: Math.cos(ang) * (24 + Math.random() * 34),
+            vy: Math.sin(ang) * (24 + Math.random() * 34),
+            r: 1.5 + Math.random() * 1.4,
+            color: m.arcCore,
+            life: 0.35 + Math.random() * 0.25,
+            maxLife: 0.60,
+          });
+        }
+      }
 
       shakeMag = Math.max(0, shakeMag - dt * 18);
       const sxShake = shakeMag > 0.1 ? (Math.random() - 0.5) * shakeMag * 2 : 0;
@@ -1191,30 +1249,39 @@
         ctx.restore();
       }
 
-      // Hover label (Planet name or playful Bolt prompt)
-      const hoverTag = hoveredBolt && strikeState === "idle"
-        ? { text: "Click the bolt", x: cx, y: cy - 64 * boltScale }
-        : hoveredPlanet
-        ? { text: themeKey === hoveredPlanet.id ? `${hoveredPlanet.name} · Active` : hoveredPlanet.name, x: hoveredPlanet.sx, y: hoveredPlanet.sy - hoveredPlanet.sr - 28 }
+      // Hover label or playful idle pointer beacon above the center Bolt
+      const bobY = Math.sin(t * 3.1) * 4.5;
+      const hoverTag = hoveredPlanet
+        ? { text: themeKey === hoveredPlanet.id ? `${hoveredPlanet.name} · Active` : `${hoveredPlanet.name} — Click for theme`, x: hoveredPlanet.sx, y: hoveredPlanet.sy - hoveredPlanet.sr - 28, arrow: false }
+        : strikeState === "idle"
+        ? { text: hoveredBolt ? "Click now to launch!" : "Click Bolt to unlock Download", x: cx, y: cy - 72 * boltScale + bobY, arrow: true }
         : null;
 
       if (hoverTag) {
         ctx.save();
-        ctx.font = "500 13.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
+        ctx.font = "600 13px -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
         const tw = ctx.measureText(hoverTag.text).width;
-        const bx = hoverTag.x - tw / 2 - 13;
+        const bx = hoverTag.x - tw / 2 - 14;
         const by = hoverTag.y - 14;
-        ctx.fillStyle = m.surfaceSolid;
-        ctx.strokeStyle = m.border;
+        ctx.fillStyle = hoverTag.arrow && !hoveredPlanet ? m.accent : m.surfaceSolid;
+        ctx.strokeStyle = hoverTag.arrow && !hoveredPlanet ? m.accent : m.border;
         ctx.lineWidth = 1;
         ctx.beginPath();
-        ctx.roundRect(bx, by, tw + 26, 28, 14);
+        ctx.roundRect(bx, by, tw + 28, 28, 14);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = m.fg;
+        if (hoverTag.arrow) {
+          ctx.beginPath();
+          ctx.moveTo(hoverTag.x - 6, by + 27);
+          ctx.lineTo(hoverTag.x + 6, by + 27);
+          ctx.lineTo(hoverTag.x, by + 35);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.fillStyle = hoverTag.arrow && !hoveredPlanet ? m.accentFg : m.fg;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText(hoverTag.text, hoverTag.x, by + 14.5);
+        ctx.fillText(hoverTag.text, hoverTag.x, hoverTag.y);
         ctx.restore();
       }
 
@@ -1700,7 +1767,14 @@
             <button class="matte-btn btn-ghost" data-auth-pass>Passcode</button>
             <button class="matte-btn btn-icon" data-nav="backup" title="Safe Drive Backup">i</button>
           </div>
-          <p id="heroHint" class="hero-hint">Click the bolt for a surprise · Click any planet for its world</p>
+          <div class="guide-steps" id="dlGuideSteps" aria-label="How to download Bolt">
+            <button type="button" id="guideStep1" class="matte-btn guide-step active" data-trigger-strike>1 · Click the Bolt</button>
+            <span class="guide-arrow" aria-hidden="true">→</span>
+            <span id="guideStep2" class="guide-step">2 · Strike planets</span>
+            <span class="guide-arrow" aria-hidden="true">→</span>
+            <span id="guideStep3" class="guide-step">3 · Download Bolt</span>
+          </div>
+          <p id="heroHint" class="hero-hint">Tap the floating Bolt above (or Step 1 below) to unlock Download · Click any planet for its theme</p>
         </div>
       </section>
     `;
@@ -1840,6 +1914,9 @@
     appEl.querySelectorAll("[data-auth-google]").forEach((b) => b.addEventListener("click", () => openAuth("google")));
     appEl.querySelectorAll("[data-auth-pass]").forEach((b) => b.addEventListener("click", () => openAuth("passcode")));
     appEl.querySelector("[data-download-restore]")?.addEventListener("click", triggerDownloadAndRestore);
+    appEl.querySelectorAll("[data-trigger-strike]").forEach((b) => b.addEventListener("click", () => {
+      if (strikeState === "idle") triggerThunderboltStrike();
+    }));
     appEl.querySelector("[data-dl-direct]")?.addEventListener("click", () => {
       const dlUrl = getDownloadUrl();
       if (dlUrl) window.open(dlUrl, "_blank", "noopener,noreferrer");
