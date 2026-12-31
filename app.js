@@ -324,6 +324,7 @@
   let user = null;   // { name, method: "google" | "passcode" }
   let accessToken = null; // In-memory only (never persisted to localStorage)
   let clips = [];
+  let clipBlobUrls = [];
   let clipsError = "";
   let clipsLoading = false;
   let authTab = "google";
@@ -1260,7 +1261,30 @@
     tokenClient.requestAccessToken({ prompt: "consent" });
   }
 
+  function clearClipBlobs() {
+    while (clipBlobUrls.length > 0) {
+      try { URL.revokeObjectURL(clipBlobUrls.pop()); } catch {}
+    }
+  }
+
+  async function fetchDriveThumbBlob(fileId) {
+    if (!accessToken || !fileId) return "";
+    try {
+      const r = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!r.ok) return "";
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      clipBlobUrls.push(url);
+      return url;
+    } catch {
+      return "";
+    }
+  }
+
   async function loadDriveClips() {
+    clearClipBlobs();
     if (!accessToken) {
       clips = [];
       clipsError = "Sign in with Google to load your Drive clips.";
@@ -1270,8 +1294,8 @@
     clipsError = "";
     render();
     try {
-      const q = encodeURIComponent("trashed = false and mimeType contains 'video/'");
-      const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,createdTime,size,thumbnailLink,appProperties)&orderBy=createdTime desc&pageSize=60`;
+      const q = encodeURIComponent("trashed = false and (mimeType contains 'video/' or mimeType contains 'image/')");
+      const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,mimeType,createdTime,size,thumbnailLink,appProperties)&orderBy=createdTime desc&pageSize=100`;
       const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
       if (res.status === 401 || res.status === 403) {
         accessToken = null;
@@ -1288,15 +1312,36 @@
       }
       const data = await res.json();
       const files = Array.isArray(data.files) ? data.files : [];
-      clips = files.map((f, idx) => ({
-        id: f.appProperties?.bolt_id || f.id,
-        title: f.appProperties?.title || f.name.replace(/\.[^/.]+$/, ""),
-        dur: f.appProperties?.duration || "Clip",
-        date: f.createdTime ? new Date(f.createdTime).toLocaleDateString() : "",
-        backed: true,
-        thumbUrl: f.thumbnailLink || "",
-        grad: CARD_GRADS[idx % CARD_GRADS.length],
-      }));
+      const thumbByBoltId = new Map();
+      const videoFiles = [];
+      for (const f of files) {
+        const mime = f.mimeType || "";
+        const isThumb = f.appProperties?.kind === "thumb" || mime.startsWith("image/");
+        if (isThumb) {
+          if (f.appProperties?.bolt_id) {
+            thumbByBoltId.set(f.appProperties.bolt_id, f.id);
+          }
+        } else if (mime.startsWith("video/")) {
+          videoFiles.push(f);
+        }
+      }
+      // Show only lightweight clip metadata + private thumbnail JPEGs (zero video downloads).
+      clips = await Promise.all(
+        videoFiles.map(async (f, idx) => {
+          const boltId = f.appProperties?.bolt_id || f.id;
+          const thumbFileId = thumbByBoltId.get(boltId) || "";
+          const blobThumb = thumbFileId ? await fetchDriveThumbBlob(thumbFileId) : "";
+          return {
+            id: boltId,
+            title: f.appProperties?.title || f.name.replace(/\.[^/.]+$/, ""),
+            dur: f.appProperties?.duration || "Clip",
+            date: f.createdTime ? new Date(f.createdTime).toLocaleDateString() : "",
+            backed: true,
+            thumbUrl: blobThumb || f.thumbnailLink || "",
+            grad: CARD_GRADS[idx % CARD_GRADS.length],
+          };
+        })
+      );
     } catch {
       clips = [];
       clipsError = "Could not reach Google Drive right now. Check your connection and try again.";
@@ -1509,6 +1554,7 @@
     appEl.querySelector("[data-reset-theme]")?.addEventListener("click", () => setTheme("default"));
     appEl.querySelector("[data-signin]")?.addEventListener("click", () => openAuth("google"));
     appEl.querySelector("[data-signout]")?.addEventListener("click", () => {
+      clearClipBlobs();
       user = null;
       accessToken = null;
       clips = [];
